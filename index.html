@@ -177,6 +177,38 @@
   }
   .paper-foot em{font-style:normal;color:var(--text);font-weight:600}
 
+  .history-block{margin:28px 0 26px}
+  .history-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px}
+  .history-head h2{margin:0;font-size:15px;font-weight:700;letter-spacing:0}
+  .link-btn{
+    background:none;border:0;padding:4px 0;cursor:pointer;
+    font-size:12px;color:var(--text-muted);text-decoration:underline;text-underline-offset:3px;
+  }
+  .link-btn:hover{color:var(--c-rose-900)}
+  .history-list{display:flex;flex-direction:column;gap:8px}
+  .history-item{
+    display:flex;align-items:center;gap:10px;width:100%;
+    padding:11px 14px;text-align:left;
+    background:var(--surface);border:1px solid var(--border);
+    border-radius:var(--radius-control);cursor:pointer;
+    transition:border-color .16s ease;
+  }
+  .history-item:hover{border-color:var(--c-border-strong)}
+  .history-no{font-family:var(--font-display);font-weight:700;font-size:14px;white-space:nowrap}
+  .history-score{font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap}
+  .history-score b{font-weight:700}
+  .history-time{margin-left:auto;font-size:12px;color:var(--text-muted);white-space:nowrap}
+
+  .redo-bar{
+    display:flex;align-items:center;gap:10px;
+    margin:12px 0 0;padding:10px 12px;
+    background:var(--c-blue-25);border:1px solid var(--c-blue-200);
+    border-radius:var(--radius-control);
+    font-size:13px;line-height:1.5;color:var(--c-blue-800);
+  }
+  .redo-bar span{flex:1 1 auto;min-width:0}
+  .redo-bar .ghost-link{flex:0 0 auto;padding:6px 12px;font-size:13px}
+
   .footnote{
     margin:28px 0 0;padding-top:16px;border-top:1px solid var(--border);
     font-size:12px;color:var(--text-muted);line-height:1.7;
@@ -468,6 +500,14 @@
 
     <div class="stats" id="homeStats" data-component="stat-row"></div>
 
+    <section class="history-block" id="historyBlock" data-component="history-list" hidden>
+      <div class="history-head">
+        <h2>练习记录</h2>
+        <button type="button" class="link-btn" id="btnClearHistory">清空记录</button>
+      </div>
+      <div class="history-list" id="historyList"></div>
+    </section>
+
     <div class="section-head">
       <h2>选择试卷</h2>
       <p id="homeTip">单选题 1 分，判断题 1 分</p>
@@ -496,6 +536,11 @@
       </div>
     </header>
     <div class="progress-track"><div class="progress-fill" id="quizProgressFill"></div></div>
+
+    <div class="redo-bar" id="redoBar" data-component="redo-bar" hidden>
+      <span>本卷已作答完毕，当前显示上次的答卷</span>
+      <button type="button" class="ghost-link" id="btnRedoInline">重做本卷</button>
+    </div>
 
     <main class="quiz-main">
       <article class="question-card" data-component="question-card">
@@ -605,6 +650,61 @@ function statsOf(p){
   return {qs, answered, correct, choice: counts(p).choice};
 }
 
+/* ---------------- 练习记录 ---------------- */
+const HISTORY_LIMIT = 50;
+
+function historyList(){
+  if(!Array.isArray(store._history)) store._history = [];
+  return store._history;
+}
+
+function addHistory(rec){
+  const h = historyList();
+  const last = h[0];
+  const dup = last && last.p === rec.p && last.correct === rec.correct &&
+              last.answered === rec.answered && (rec.ts - last.ts) < 5 * 60 * 1000;
+  if(dup){
+    h[0] = rec;
+  } else {
+    h.unshift(rec);
+    if(h.length > HISTORY_LIMIT) h.length = HISTORY_LIMIT;
+  }
+  store._history = h;
+  saveStore();
+}
+
+function fmtTime(ts){
+  const d = new Date(ts), now = new Date();
+  const pad = (n) => (n < 10 ? '0' : '') + n;
+  const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+  if(d.toDateString() === now.toDateString()) return '今天 ' + hm;
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if(d.toDateString() === y.toDateString()) return '昨天 ' + hm;
+  return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hm;
+}
+
+function renderHistory(){
+  const h = historyList();
+  const block = el('historyBlock');
+  const box = el('historyList');
+  if(!h.length){ block.hidden = true; box.replaceChildren(); return; }
+  block.hidden = false;
+
+  const frag = document.createDocumentFragment();
+  h.forEach((r) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'history-item';
+    btn.dataset.p = r.p;
+    btn.innerHTML =
+      '<span class="history-no">卷 ' + (r.p + 1) + '</span>' +
+      '<span class="history-score">答对 <b>' + r.correct + '</b>/' + r.choice + '</span>' +
+      '<span class="history-time">' + fmtTime(r.ts) + '</span>';
+    frag.appendChild(btn);
+  });
+  box.replaceChildren(frag);
+}
+
 /* ---------------- 首页 ---------------- */
 function renderHome(){
   let papersStarted = 0, answeredAll = 0, correctAll = 0;
@@ -648,6 +748,8 @@ function renderHome(){
     '<div class="stat"><b>' + papersStarted + '</b><span>已练试卷</span></div>' +
     '<div class="stat"><b>' + answeredAll + '</b><span>累计作答</span></div>' +
     '<div class="stat"><b>' + accAll + '%</b><span>总体正确率</span></div>';
+
+  renderHistory();
 }
 
 /* ---------------- 视图切换 ---------------- */
@@ -736,6 +838,7 @@ function renderQuestion(){
     if(chosen) renderChoiceAnswer(q, chosen, ansBox);
   }
 
+  el('redoBar').hidden = answered < counts(cur.paper).choice;
   el('btnPrev').disabled = cur.idx === 0;
   el('btnNext').textContent = (cur.idx === cur.qs.length - 1) ? '完成本卷' : '下一题';
 }
@@ -818,8 +921,15 @@ function go(delta){
 function finish(){
   const p = cur.paper;
   const s = statsOf(p);
-  const c = counts(p);
-  el('resultKicker').textContent = '卷 ' + (p + 1) + ' · 答题结果';
+  if(s.answered > 0){
+    addHistory({p, ts:Date.now(), correct:s.correct, answered:s.answered, choice:s.choice});
+  }
+  renderResult(p);
+}
+
+function renderResult(p, historical){
+  const s = statsOf(p);
+  el('resultKicker').textContent = '卷 ' + (p + 1) + (historical ? ' · 历史记录' : ' · 答题结果');
   el('resultScore').innerHTML = s.correct + '<small> / ' + s.choice + '</small>';
 
   const pct = s.choice ? Math.round(s.correct / s.choice * 100) : 0;
@@ -932,10 +1042,28 @@ el('btnIndex').addEventListener('click', openSheet);
 el('btnSheetClose').addEventListener('click', closeSheet);
 el('sheetBackdrop').addEventListener('click', closeSheet);
 el('btnHome').addEventListener('click', () => { show('home'); renderHome(); });
-el('btnRedo').addEventListener('click', () => {
-  store[cur.paper] = { a:{}, v:{}, i:0 };
+function redoPaper(p){
+  store[p] = { a:{}, v:{}, i:0 };
   saveStore();
-  openPaper(cur.paper);
+  openPaper(p);
+}
+el('btnRedo').addEventListener('click', () => redoPaper(cur.paper));
+el('btnRedoInline').addEventListener('click', () => redoPaper(cur.paper));
+el('historyList').addEventListener('click', (e) => {
+  const item = e.target.closest('.history-item');
+  if(!item) return;
+  const p = Number(item.dataset.p);
+  cur.paper = p;
+  cur.qs = buildQuestions(p);
+  cur.idx = 0;
+  renderResult(p, true);
+  show('result');
+});
+el('btnClearHistory').addEventListener('click', () => {
+  if(!confirm('确定清空全部练习记录？各卷已保存的答题进度不受影响。')) return;
+  store._history = [];
+  saveStore();
+  renderHome();
 });
 el('btnReviewWrong').addEventListener('click', () => {
   const st = currentState();
